@@ -93,14 +93,15 @@ class DatastoreClient:
             return False
         return True
 
-    async def _poll(self, etag: int):
+    async def _poll(self, etag: Optional[int]):
         """
         Performs one long poll. Returns (new_etag, data) where data is None
         if nothing changed. Raises one of UPSTREAM_ERRORS on failure.
+
+        Without an ETag the interface returns the current datastore straight
+        away; with one it holds the request until something changes.
         """
-        headers = {
-            "If-None-Match": str(etag)
-        }
+        headers = {} if etag is None else {"If-None-Match": str(etag)}
         async with aiohttp.ClientSession(headers=headers, timeout=self.poll_timeout) as session:
             logger.info(f"{self.client_id}: reading from {self.datastore_url}")
             async with session.get(self.datastore_url) as response:
@@ -122,7 +123,7 @@ class DatastoreClient:
         state change once, backs off, and carries on polling.
         """
         self.enabled = True
-        etag = 0
+        etag: Optional[int] = None  # None until the interface has told us one
         delay = self.retry_delay
         online: Optional[bool] = None  # unknown until the first response
 
@@ -135,7 +136,7 @@ class DatastoreClient:
                 logger.warning(f"{self.client_id}: interface unreachable ({err!r}), retrying in {delay:.1f}s")
                 # The interface restarts its ETag sequence when power cycled,
                 # so start again from scratch to receive the full datastore.
-                etag = 0
+                etag = None
                 if online is not False:
                     online = False
                     if not await self._emit(write_message_callback, {STATUS_KEY: STATUS_OFFLINE}):

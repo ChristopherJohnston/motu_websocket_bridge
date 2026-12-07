@@ -158,7 +158,7 @@ def test_power_cycle_is_reported_and_etag_is_reset():
         finally:
             await motu.power_off()
         assert collector.messages[:4] == [ONLINE, first_data, OFFLINE, ONLINE]
-        assert motu.if_none_match[0] == "0"
+        assert motu.if_none_match[0] is None
 
     asyncio.run(scenario_body())
 
@@ -208,5 +208,27 @@ def test_send_raises_when_the_interface_is_unreachable():
         client = make_client(f"http://127.0.0.1:{free_port()}")
         with pytest.raises(aiohttp.ClientError):
             await client.send({"ext/ibankDisplayOrder": "2:1:0"})
+
+    asyncio.run(scenario_body())
+
+
+def test_initial_datastore_is_sent_immediately_even_when_the_etag_is_zero():
+    # An interface (or emulator) whose ETag is currently 0 must not hold the
+    # first request: the first poll carries no If-None-Match header.
+    async def scenario_body():
+        motu = FakeMotu(free_port(), etag=0)
+        await motu.power_on()
+        collector = Collector()
+        client = make_client(motu.url)
+
+        async def scenario():
+            await collector.wait_for(lambda m: motu.data in m, timeout=1.0)
+
+        try:
+            await run_client(client, collector, scenario)
+        finally:
+            await motu.power_off()
+        assert collector.messages[:2] == [ONLINE, motu.data]
+        assert motu.if_none_match[0] is None
 
     asyncio.run(scenario_body())
