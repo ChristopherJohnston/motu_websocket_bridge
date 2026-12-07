@@ -5,7 +5,12 @@ import logging
 import json
 import random
 from typing import Union
-from motu_websocket_bridge.datastore_client import DatastoreClient
+from motu_websocket_bridge.datastore_client import (
+    DatastoreClient,
+    STATUS_KEY,
+    STATUS_OFFLINE,
+    UPSTREAM_ERRORS,
+)
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -59,6 +64,20 @@ class DatastoreHandler(tornado.websocket.WebSocketHandler):
         self.datastore_loop: asyncio.Task = asyncio.create_task(
             self.client.run(self.write_message)
         )
+        self.datastore_loop.add_done_callback(self._on_loop_done)
+
+    def _on_loop_done(self, task: asyncio.Task) -> None:
+        """
+        The loop only ends on disconnect, unless something unexpected went
+        wrong. In that case close the socket so the client reconnects, instead
+        of leaving it open and silent.
+        """
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is not None:
+            logger.error(f"Client {self.client_id}: datastore loop failed, closing connection.", exc_info=error)
+            self.close(1011, "datastore loop failed")
 
     def check_origin(self, origin) -> bool:
         """
@@ -73,6 +92,7 @@ class DatastoreHandler(tornado.websocket.WebSocketHandler):
         """
         logger.info(f"Client {self.client_id} Disconnected - stopping the datastore loop.")
         self.client.stop()
+        self.datastore_loop.cancel()
 
     async def on_message(self, message: Union[str, bytes]) -> None:
         """
@@ -85,7 +105,12 @@ class DatastoreHandler(tornado.websocket.WebSocketHandler):
             ws.send(JSON.stringify({ "ext/ibankDisplayOrder": "2:1:0"}));    
         """
         logger.info(f"Client {self.client_id} sent a message.")
-        await self.client.send(json.loads(message))
+        update = json.loads(message)
+        try:
+            await self.client.send(update)
+        except UPSTREAM_ERRORS as err:
+            logger.warning(f"Client {self.client_id}: update not delivered, interface unreachable ({err!r}).")
+            await self.write_message({STATUS_KEY: STATUS_OFFLINE})
 
 
 def make_app(avb_server_url: str) -> tornado.web.Application:
