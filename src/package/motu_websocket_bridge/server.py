@@ -5,6 +5,7 @@ import logging
 import json
 import random
 from typing import Union
+from motu_websocket_bridge.meters_client import DEFAULT_METERS, DEFAULT_RATE, MetersClient
 from motu_websocket_bridge.datastore_client import (
     DatastoreClient,
     STATUS_KEY,
@@ -113,14 +114,46 @@ class DatastoreHandler(tornado.websocket.WebSocketHandler):
             await self.write_message({STATUS_KEY: STATUS_OFFLINE})
 
 
+class MetersHandler(tornado.websocket.WebSocketHandler):
+    """
+    Websocket connections for the interface's meters, which it serves by polling: ws://host/meters?meters=mix/level:ext/input&rate=10
+
+    The bridge polls on the client's behalf, for as long as it is connected, and sends only the arrays that changed
+    since its last message (see MetersClient). Clients only listen.
+    """
+    def initialize(self, avb_server_url: str) -> None:
+        super().initialize()
+        self.avb_server_url = avb_server_url
+
+    async def open(self, *args, **kwargs: str) -> None:
+        meters = self.get_argument("meters", DEFAULT_METERS)
+        try:
+            rate = float(self.get_argument("rate", str(DEFAULT_RATE)))
+        except ValueError:
+            rate = DEFAULT_RATE
+        logger.info(f"Meters client connected: {meters} at {rate} Hz.")
+        self.client = MetersClient(self.avb_server_url, meters=meters, rate=rate)
+        self.meters_loop: asyncio.Task = asyncio.create_task(self.client.run(self.write_message))
+
+    def check_origin(self, origin) -> bool:
+        return True
+
+    def on_close(self) -> None:
+        logger.info("Meters client disconnected.")
+        self.client.stop()
+        self.meters_loop.cancel()
+
+    async def on_message(self, message: Union[str, bytes]) -> None:
+        pass  # nothing to say to the meters
+
+
 def make_app(avb_server_url: str) -> tornado.web.Application:
     """
-    Create the tornado application with the datastore handler.
-
-    Future updates might include a "meters" handler.
+    Create the tornado application with the datastore and meters handlers.
     """
     return tornado.web.Application([
         (r"/datastore[/]*(.*)", DatastoreHandler, dict(avb_server_url=avb_server_url)),
+        (r"/meters", MetersHandler, dict(avb_server_url=avb_server_url)),
     ])
 
 
