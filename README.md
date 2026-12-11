@@ -33,6 +33,20 @@ Updates can be sent using:
 ws.send(JSON.stringify({ "ext/ibankDisplayOrder": "2:1:0"}));
 ```
 
+# Meters
+
+The interface serves its meters by polling (`GET /meters?meters=mix/level:ext/input`), so the bridge polls for a client and pushes what changed:
+
+```
+var ws = new WebSocket("ws://localhost:8889/meters?meters=mix/level:ext/input&rate=10");
+ws.onmessage = function (evt) { console.log(evt.data) };
+```
+
+- `meters` is the colon separated list of groups to ask for (default `mix/level:ext/input`); `rate` is how many times a second to poll, 1 to 30 (default 10).
+- The first message has every array. Later messages have only the arrays that changed, each key with its whole array, and nothing is sent while nothing moves. `mix/level/0` to `14` are a ring of the last second, one slot of which is rewritten for each new frame, so you usually receive one of them.
+- `bridge/clock` is the interface's meter clock (the ETag of the poll) and `bridge/status` is as below.
+- The values are linear amplitude: `ext/input` is amplitude x 255 and `mix/level` amplitude x 1000. The layout of the arrays is in the [emulator](https://github.com/ChristopherJohnston/motu_server)'s `meters.py`.
+
 # Interface availability
 
 The MOTU interface is not always powered on, so the bridge keeps running when it cannot be reached. It never closes websocket connections because of this. Instead it sends a message using the reserved key `bridge/status`:
