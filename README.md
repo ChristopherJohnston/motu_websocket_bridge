@@ -43,7 +43,7 @@ ws.onmessage = function (evt) { console.log(evt.data) };
 ```
 
 - `meters` is the colon separated list of groups to ask for (default `mix/level:ext/input`); `rate` is how many times a second to poll, 1 to 30 (default 10).
-- The first message has every array. Later messages have only the arrays that changed, each key with its whole array, and nothing is sent while nothing moves. `mix/level/0` to `14` are a ring of the last second, one slot of which is rewritten for each new frame, so you usually receive one of them.
+- The interface writes a reading of the mixer's levels (a *frame*, one `mix/level/N` key) about 15.6 times a second into a ring of 15. The bridge asks for the frames written since its last request (it sends the last meter ETag in `If-None-Match`, which makes the interface answer with only those), so a message has the new `mix/level/N` frames **in the order they were written, the last being the newest**, whatever the poll rate: usually one or two. The first message has the whole ring. A frame equal to the one before is still a frame (a new point in time), so every one is passed on; the other arrays (`ext/input` and so on) are passed on only when they change. A client can step its meters once for each frame.
 - `bridge/clock` is the interface's meter clock (the ETag of the poll) and `bridge/status` is as below.
 - The values are linear amplitude: `ext/input` is amplitude x 255 and `mix/level` amplitude x 1000. The layout of the arrays is in the [emulator](https://github.com/ChristopherJohnston/motu_server)'s `meters.py`.
 
