@@ -15,6 +15,10 @@ from motu_websocket_bridge.datastore_client import (
 
 logger: logging.Logger = logging.getLogger(__name__)
 
+# Seconds between websocket pings to each client. The datastore says nothing while nobody changes anything, and reverse
+# proxies drop a connection that is silent for long enough (often 60 or 90 seconds). Clients answer pings by themselves.
+PING_INTERVAL = 30.0
+
 
 logging.basicConfig(
     level=logging.DEBUG,
@@ -147,14 +151,14 @@ class MetersHandler(tornado.websocket.WebSocketHandler):
         pass  # nothing to say to the meters
 
 
-def make_app(avb_server_url: str) -> tornado.web.Application:
+def make_app(avb_server_url: str, ping_interval: float = PING_INTERVAL) -> tornado.web.Application:
     """
     Create the tornado application with the datastore and meters handlers.
     """
     return tornado.web.Application([
         (r"/datastore[/]*(.*)", DatastoreHandler, dict(avb_server_url=avb_server_url)),
         (r"/meters", MetersHandler, dict(avb_server_url=avb_server_url)),
-    ])
+    ], websocket_ping_interval=ping_interval)
 
 
 async def main(avb_server_url:str, port:int=8889) -> None:
